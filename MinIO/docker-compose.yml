@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  minio:
+    image: minio/minio:latest
+    container_name: minio-server
+    hostname: minio
+    restart: unless-stopped
+    ports:
+      - "19000:9000"   # API端口（外部:19000 → 内部:9000）
+      - "19001:9001"   # 控制台端口（外部:19001 → 内部:9001）
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-1qaz@WSX3edc}
+      MINIO_SERVER_URL: "http://${MINIO_DOMAIN:-localhost}:9000"
+      MINIO_BROWSER_REDIRECT_URL: "http://${MINIO_DOMAIN:-localhost}:9001"
+      MINIO_DOMAIN: ${MINIO_DOMAIN:-localhost}
+      MINIO_REGION_NAME: ${MINIO_REGION_NAME:-us-east-1}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+    volumes:
+      - minio_data:/data
+      - ./data/minio/config:/root/.minio
+      - ./data/minio/certs:/etc/minio/certs
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
+    networks:
+      - minio-network
+
+  # MinIO客户端，用于自动初始化
+  minio-init:
+    image: minio/mc:latest
+    container_name: minio-init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    volumes:
+      - ./init-scripts:/scripts
+    entrypoint: /bin/sh /scripts/init-minio.sh
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-1qaz@WSX3edc}
+    networks:
+      - minio-network
+
+volumes:
+  minio_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${PWD:-./}/data/minio/storage
+
+networks:
+  minio-network:
+    driver: bridge
+    name: minio-network
